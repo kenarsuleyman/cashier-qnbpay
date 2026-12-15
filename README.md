@@ -1,6 +1,6 @@
 # Cashier QNBpay
 
-[QNBpay](https://qnbpay.com.tr) gateway driver for **cashier-core**, a Laravel Cashier-style subscription billing engine.
+[QNBpay](https://qnbpay.com.tr) gateway driver for **[cashier-core](https://github.com/kenarsuleyman/cashier-core)**, a Laravel Cashier-style subscription billing engine.
 
 - **Subscriptions** (trials, proration, quantities, coupons, dunning, receipts…) are run by cashier-core's own engine.
 - **This package** stores cards while the customer pays with 3D Secure (`paySmart3D` with `is_stored_card`), charges them without the customer for renewals (`PayByToken`), runs 3D Secure with a stored card (`PayByToken3D`) and the hosted payment page (`purchase/link`). It also handles refunds (settled later by QNBpay), `checkstatus` lookups, and `hash_key`-verified post-backs and webhooks.
@@ -8,10 +8,12 @@
 
 Requires PHP 8.3+ and Laravel 12 or 13.
 
+Version 0.x: the API may still change between minor versions. Tested against QNBpay's test environment, not yet with live payments.
+
 ## Installation
 
 ```bash
-composer require cashier-core/cashier-core cashier-qnbpay/cashier-qnbpay
+composer require kenarsuleyman/cashier-core kenarsuleyman/cashier-qnbpay
 php artisan vendor:publish --tag=cashier-migrations
 php artisan migrate
 ```
@@ -129,7 +131,7 @@ $qnbpay->client()->is3d();                                          // 0 non-3D 
 ## Testing
 
 ```bash
-composer install            # links ../cashier-core through a path repository
+composer install            # uses ../cashier-core if you have it checked out
 vendor/bin/phpunit          # offline: the QNBpay API is faked with Http::fake()
 vendor/bin/phpunit --group live   # QNBpay test environment; needs QNBPAY_SANDBOX_APP_ID / _APP_SECRET / _MERCHANT_KEY
 ```
@@ -140,3 +142,7 @@ The public test merchant from the QNBpay docs works for the live suite. Against 
 - the renewal through `cashier:bill`, charging the stored card with `PayByToken`;
 - `checkstatus` (found and not found), a refund (pending) and its lookup;
 - the payment link.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
