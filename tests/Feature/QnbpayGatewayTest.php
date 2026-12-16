@@ -133,6 +133,32 @@ class QnbpayGatewayTest extends TestCase
         $this->assertSame('V034', $payment->failure_code);
     }
 
+    /**
+     * Recorded on the test host on 2026-12-16, when its bank answered every 3D payment with a system error.
+     */
+    public function test_a_failed_order_without_a_transaction_status_fails_the_payment(): void
+    {
+        $this->fakeQnbpay([
+            '*/api/paySmart3D' => $this->threeDsForm(),
+            '*/api/checkstatus' => fn (Request $request) => Http::response([
+                'transaction_status' => null, 'order_id' => '', 'message' => 'Order Failed', 'reason' => '',
+                'invoice_id' => $request['invoice_id'], 'original_bank_error_code' => '-1',
+                'original_bank_error_description' => 'Sistemsel bir hata oluştu.', 'md_status' => 0,
+                'status_code' => 41, 'status_description' => 'Success',
+            ]),
+        ]);
+
+        $payment = $this->createCustomer()->pay(5000, ['card' => $this->card(), 'cancel_url' => 'https://app.test/cancel'])->payment();
+
+        $this->post(route('cashier.callback', ['qnbpay', $payment->id]), $this->postBack($payment->idempotency_key, '50.00', paid: false))
+            ->assertRedirect();
+
+        $payment->refresh();
+        $this->assertTrue($payment->isFailed());
+        $this->assertSame('-1', $payment->failure_code);
+        $this->assertSame('Sistemsel bir hata oluştu.', $payment->failure_message);
+    }
+
     public function test_forged_post_backs_are_rejected(): void
     {
         $this->fakeQnbpay(['*/api/paySmart3D' => $this->threeDsForm()]);

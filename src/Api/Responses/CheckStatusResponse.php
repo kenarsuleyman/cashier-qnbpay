@@ -9,10 +9,13 @@ namespace CashierQnbpay\Api\Responses;
  * - a paid order answers transaction_status "COMPLETED";
  * - after a refund request it answers "AWAITINGREFUND", with total_refund_requested_amount
  *   counting the request and total_refunded_amount only what was refunded;
+ * - a payment the bank failed can answer status_code 41 "Order Failed" with transaction_status null;
  * - an unknown invoice id answers status_code 32, transaction_status "FAILED", "No Request found".
  */
 class CheckStatusResponse extends QnbpayResponse
 {
+    public const ORDER_FAILED = 41;
+
     public function notFound(): bool
     {
         return in_array($this->statusCode(), [31, 32], true);
@@ -38,7 +41,8 @@ class CheckStatusResponse extends QnbpayResponse
 
     public function failed(): bool
     {
-        return $this->ok() && $this->transactionStatus() === 'FAILED';
+        return $this->statusCode() === self::ORDER_FAILED
+            || ($this->ok() && $this->transactionStatus() === 'FAILED');
     }
 
     public function amount(): ?string
