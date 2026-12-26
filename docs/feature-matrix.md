@@ -95,6 +95,10 @@ What the test host showed 🧪:
   - `original_bank_error_code` (e.g. `V034`, 3D failed), `encrypted_status_description`;
   - `hash_key`.
 - **`hash_key` decrypts to `status|total|invoice_id|order_id|currency`** (`1|11.00|…|TRY`), so this is a real result signature, unlike the API responses. It does not cover `card_id`.
+- **A request QNBpay refuses itself never reaches the bank** (verified 2026-12-27). `paySmart3D` answers with a form that posts straight to `cancel_url`, and `checkstatus` does not know the invoice (32).
+  - Errors in the request come **without** a signature (`hash_key` is empty): `1` "Invalid IP format.", `1` wrong card number or CVV, `56` "Invalid sale webhook key.".
+  - `36` "POS not defined" comes signed (`0|total|…`).
+- **`ip` must be IPv4.** An IPv6 address, `::ffff:1.2.3.4` included, is refused. The driver sends `127.0.0.1` for a customer without an IPv4 address.
 - **The test ACS** is `vpostest.qnb.com.tr/PayforACSSimulator`. It shows the code to enter on the page (`lblRandomNum`); a wrong code three times fails the payment with status 41 / `V034`.
 
 ### Refunds 🧪

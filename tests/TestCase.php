@@ -128,6 +128,27 @@ abstract class TestCase extends OrchestraTestCase
     }
 
     /**
+     * What paySmart3D makes the browser post when QNBpay refuses the request itself: no signature.
+     */
+    protected function refusal(string $invoiceId, string $code, string $reason): array
+    {
+        return [
+            'auth_code' => '', 'card_id' => '', 'credit_card_no' => '', 'error' => $reason, 'error_code' => $code, 'hash_key' => '',
+            'invoice_id' => $invoiceId, 'md_status' => '0', 'order_id' => '63933931455669266397976', 'order_no' => '63933931455669266397976',
+            'payment_method' => '1', 'payment_status' => '0', 'status_code' => $code, 'status_description' => $reason, 'transaction_type' => 'Auth',
+        ];
+    }
+
+    /**
+     * checkstatus for an invoice id QNBpay never registered.
+     */
+    protected function unknownInvoice(): \GuzzleHttp\Promise\PromiseInterface
+    {
+        return Http::response(['transaction_status' => 'FAILED', 'order_id' => '', 'message' => 'Invalid invoice id',
+            'reason' => 'No Request found for this invoice id', 'status_code' => 32, 'status_description' => 'Success']);
+    }
+
+    /**
      * What QNBpay posts to the return URL after 3D (response_method=POST), as recorded on the test host.
      */
     protected function postBack(string $invoiceId, string $total, bool $paid = true, string $cardId = ''): array

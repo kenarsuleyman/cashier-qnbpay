@@ -30,6 +30,18 @@ final class CustomerFields
         return strlen($digits) > 10 ? substr($digits, -10) : $digits;
     }
 
+    /**
+     * The customer's IPv4 address. QNBpay refuses IPv6 ("Invalid IP format.", status 1) before
+     * the bank sees the payment, so a customer who only has one is sent as an unknown address.
+     */
+    public static function ip(CustomerProfile $customer): string
+    {
+        // An IPv4 address may arrive written as IPv6: ::ffff:85.105.10.20.
+        $ip = preg_replace('/^::ffff:(?=\d+\.)/i', '', (string) $customer->ip);
+
+        return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV4) ?: '127.0.0.1';
+    }
+
     public static function brand(string $number): ?string
     {
         return match (true) {

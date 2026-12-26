@@ -172,6 +172,97 @@ class QnbpayGatewayTest extends TestCase
         Http::assertNotSent(fn (Request $request) => str_contains($request->url(), 'checkstatus'));
     }
 
+    /**
+     * Recorded on the test host on 2026-12-27.
+     *
+     * @return array<string, array{string, string, DeclineType}>
+     */
+    public static function refusals(): array
+    {
+        return [
+            'an ipv6 address' => ['1', 'Invalid IP format.', DeclineType::Soft],
+            'an unknown webhook key' => ['56', 'Invalid sale webhook key.', DeclineType::Soft],
+            'a foreign card' => ['76', 'Bu Üye İşyeri için Yabancı Kartlara İzin Verilmemektedir.', DeclineType::Hard],
+        ];
+    }
+
+    #[DataProvider('refusals')]
+    public function test_a_request_qnbpay_refuses_keeps_its_reason(string $code, string $reason, DeclineType $type): void
+    {
+        $this->fakeQnbpay(['*/api/paySmart3D' => $this->threeDsForm(), '*/api/checkstatus' => $this->unknownInvoice()]);
+
+        $payment = $this->createCustomer()->pay(5000, ['card' => $this->card()])->payment();
+
+        $this->post(route('cashier.callback', ['qnbpay', $payment->id]), $this->refusal($payment->idempotency_key, $code, $reason));
+
+        $payment->refresh();
+        $this->assertTrue($payment->isFailed());
+        $this->assertSame($code, $payment->failure_code);
+        $this->assertSame($reason, $payment->failure_message);
+        $this->assertSame($type, $payment->decline_type);
+        $this->assertTrue($payment->raw['refused_by_gateway']);
+    }
+
+    public function test_an_unsigned_post_back_cannot_claim_a_payment_or_name_another_one(): void
+    {
+        $this->fakeQnbpay(['*/api/paySmart3D' => $this->threeDsForm()]);
+
+        $forgeries = [
+            fn (string $invoiceId) => $this->refusal($invoiceId, '100', 'Payment Successfully Completed'),
+            fn (string $invoiceId) => $this->refusal('ck_other', '1', 'Invalid IP format.'),
+        ];
+
+        foreach ($forgeries as $forgery) {
+            $payment = $this->createCustomer(['email' => uniqid().'@example.com'])->pay(5000, ['card' => $this->card()])->payment();
+
+            $this->post(route('cashier.callback', ['qnbpay', $payment->id]), $forgery($payment->idempotency_key));
+
+            $this->assertSame('invalid_signature', $payment->fresh()->failure_code);
+        }
+
+        Http::assertNotSent(fn (Request $request) => str_contains($request->url(), 'checkstatus'));
+    }
+
+    public function test_an_unsigned_refusal_does_not_fail_a_payment_that_was_paid(): void
+    {
+        $this->fakeQnbpay([
+            '*/api/paySmart3D' => $this->threeDsForm(),
+            '*/api/checkstatus' => fn (Request $request) => Http::response($this->completedStatus($request['invoice_id'], 50)),
+        ]);
+
+        $payment = $this->createCustomer()->pay(5000, ['card' => $this->card()])->payment();
+
+        $this->post(route('cashier.callback', ['qnbpay', $payment->id]), $this->refusal($payment->idempotency_key, '1', 'Invalid IP format.'));
+
+        $this->assertTrue($payment->fresh()->isSucceeded());
+    }
+
+    /**
+     * QNBpay refuses an IPv6 address, which many phone networks give their customers.
+     */
+    #[DataProvider('addresses')]
+    public function test_the_customers_address_is_sent_as_ipv4(string $address, string $sent): void
+    {
+        $this->fakeQnbpay(['*/api/paySmart3D' => $this->threeDsForm()]);
+        request()->server->set('REMOTE_ADDR', $address);
+
+        $this->createCustomer()->pay(5000, ['card' => $this->card()]);
+
+        Http::assertSent(fn (Request $request) => str_ends_with($request->url(), '/api/paySmart3D') && $request['ip'] === $sent);
+    }
+
+    /**
+     * @return array<string, array{string, string}>
+     */
+    public static function addresses(): array
+    {
+        return [
+            'ipv4' => ['85.105.10.20', '85.105.10.20'],
+            'ipv4 written as ipv6' => ['::ffff:85.105.10.20', '85.105.10.20'],
+            'ipv6' => ['2001:db8::1', '127.0.0.1'],
+        ];
+    }
+
     public static function declines(): array
     {
         return [

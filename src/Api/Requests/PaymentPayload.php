@@ -56,7 +56,7 @@ final class PaymentPayload
             'bill_country' => $address->country,
             'bill_email' => $customer->email,
             'bill_phone' => CustomerFields::phone($customer),
-            'ip' => $customer->ip ?? '127.0.0.1',
+            'ip' => CustomerFields::ip($customer),
             'sale_web_hook_key' => $this->config->saleWebhookKey,
             'hash_key' => $this->hash->generate([$total, $installments, $amount->currency, $this->config->merchantKey, $invoiceId]),
         ], fn ($value) => $value !== null && $value !== '');

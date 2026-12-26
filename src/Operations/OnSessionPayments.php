@@ -14,8 +14,11 @@ use CashierCore\Gateway\Data\PendingPaymentContext;
 use CashierQnbpay\Api\HashKey;
 use CashierQnbpay\Api\QnbpayClient;
 use CashierQnbpay\Api\Requests\PaymentPayload;
+use CashierQnbpay\Api\Responses\PaymentResponse;
+use CashierQnbpay\Api\Responses\QnbpayResponse;
 use CashierQnbpay\Mapping\ResultMapper;
 use Illuminate\Http\Request;
+use Illuminate\Support\Str;
 
 /**
  * Payments the customer completes in the browser: 3D Secure with a new card (paySmart3D)
@@ -88,6 +91,10 @@ final class OnSessionPayments
                 return $this->confirm($callback, $context);
             }
 
+            if ($this->isUnsignedRejection($callback, $context)) {
+                return $this->confirm($callback, $context);
+            }
+
             throw InvalidSignature::callback('qnbpay');
         }
 
@@ -98,8 +105,7 @@ final class OnSessionPayments
     {
         // Never trust the redirect alone: confirm with checkstatus.
         $result = $this->payments->find(PaymentLookup::byIdempotencyKey($context->idempotencyKey, $context->amount))
-            ?? ChargeResult::failed($context->idempotencyKey, (string) $callback->input('status_code', 'failed'),
-                (string) $callback->input('status_description', 'Payment not completed'), DeclineType::Authentication);
+            ?? $this->notRegistered($callback, $context);
 
         if (! $result->successful()) {
             return $result;
@@ -116,6 +122,43 @@ final class OnSessionPayments
         }
 
         return $result;
+    }
+
+    /**
+     * Verified on the test host: when QNBpay refuses the request itself (a wrong card number,
+     * an IPv6 address, an unknown webhook key), paySmart3D answers with a form that posts the
+     * error straight to cancel_url with an empty hash_key. The customer never saw a bank page.
+     *
+     * Anyone can send such a post, so it only counts as a refusal: checkstatus is still asked,
+     * and a post that claims success without a signature is not accepted.
+     */
+    private function isUnsignedRejection(Request $callback, PendingPaymentContext $context): bool
+    {
+        $status = (int) $callback->input('status_code');
+
+        return blank($callback->input('hash_key'))
+            && $status > 0
+            && $status !== QnbpayResponse::SUCCESS
+            && $callback->input('invoice_id') === $context->idempotencyKey;
+    }
+
+    /**
+     * checkstatus does not know the payment, so the post-back is the only record of why.
+     */
+    private function notRegistered(Request $callback, PendingPaymentContext $context): ChargeResult
+    {
+        $status = (int) $callback->input('status_code');
+
+        if (in_array($status, [0, QnbpayResponse::SUCCESS, PaymentResponse::PAYMENT_FAILED], true)) {
+            return ChargeResult::failed($context->idempotencyKey, (string) $callback->input('status_code', 'failed'),
+                (string) $callback->input('status_description', 'Payment not completed'), DeclineType::Authentication);
+        }
+
+        $description = Str::limit((string) ($callback->input('status_description') ?? $callback->input('error') ?? 'Payment refused'), 250, '');
+
+        return ChargeResult::failed($context->idempotencyKey, (string) $status, $description,
+            in_array($status, PaymentResponse::HARD_STATUS_CODES, true) ? DeclineType::Hard : DeclineType::Soft,
+            raw: ['refused_by_gateway' => true, 'status_code' => $status, 'status_description' => $description]);
     }
 
     private function link(OnSessionChargeRequest $request, array $body): PendingAction
